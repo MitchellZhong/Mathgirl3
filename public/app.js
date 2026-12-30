@@ -62,6 +62,22 @@
     }
   }
 
+  // ---------- 服务器地址与登录令牌 ----------
+  // 同源部署时 API 为空；前端部署在 GitHub Pages 等其他域名时，由 config.js 指定后端地址
+  const API = String((window.CHAT_CONFIG && window.CHAT_CONFIG.apiBase) || '').replace(/\/+$/, '');
+  const TOKEN_KEY = 'chat.token';
+  function getToken() {
+    try { return localStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; }
+  }
+  function setToken(token) {
+    try {
+      if (token) localStorage.setItem(TOKEN_KEY, token);
+      else localStorage.removeItem(TOKEN_KEY);
+    } catch { /* 隐私模式等情况下无法保存，退出后需重新登录 */ }
+  }
+  // 图片路径 /uploads/... 需要拼上后端地址
+  const absUrl = (p) => (p && p.startsWith('/uploads/') ? API + p : p);
+
   async function api(path, { method = 'GET', body, form } = {}) {
     const init = { method, credentials: 'same-origin', headers: {} };
     if (form) {
@@ -70,9 +86,11 @@
       init.headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(body);
     }
+    const token = getToken();
+    if (token) init.headers.Authorization = `Bearer ${token}`;
     let res;
     try {
-      res = await fetch(path, init);
+      res = await fetch(API + path, init);
     } catch {
       throw new ApiError(0, '网络连接失败，请检查服务器是否运行');
     }
@@ -117,6 +135,7 @@
     for (const img of $$('img', frag)) {
       const src = img.getAttribute('src') || '';
       if (src.startsWith('/uploads/')) {
+        img.setAttribute('src', absUrl(src));
         img.setAttribute('loading', 'lazy');
         const link = h('a', { href: src, target: '_blank', rel: 'noopener noreferrer' }, img.cloneNode(true));
         img.replaceWith(link);
@@ -175,6 +194,7 @@
       state.socket.disconnect();
       state.socket = null;
     }
+    setToken('');
     state.me = null;
     state.currentId = null;
     toast('登录已过期，请重新登录');
@@ -235,6 +255,7 @@
 
   async function boot() {
     document.title = '聊天室';
+    if (!getToken()) return showAuth();
     try {
       const { user } = await api('/api/auth/me');
       await enterApp(user);
@@ -443,7 +464,7 @@
     const mine = state.me && m.senderId === state.me.id;
     let body;
     if (m.kind === 'image') {
-      body = h('a', { href: m.content, target: '_blank', rel: 'noopener noreferrer' }, h('img', { class: 'msg-img', src: m.content, alt: '图片', loading: 'lazy' }));
+      body = h('a', { href: absUrl(m.content), target: '_blank', rel: 'noopener noreferrer' }, h('img', { class: 'msg-img', src: absUrl(m.content), alt: '图片', loading: 'lazy' }));
     } else {
       body = renderMarkdown(m.content);
     }
@@ -611,7 +632,8 @@
   function connectSocket() {
     if (state.socket) state.socket.disconnect();
     if (!window.io) return toast('实时连接库加载失败');
-    const socket = io({ transports: ['websocket', 'polling'] });
+    // 跨域时连接后端地址；令牌放在握手的 auth 字段里
+    const socket = io(API || window.location.origin, { transports: ['websocket', 'polling'], auth: { token: getToken() } });
     socket.on('connect_error', (err) => {
       if (err && err.message === 'unauthorized') handleSessionExpired();
     });
@@ -808,6 +830,7 @@
               /* 忽略 */
             }
             close();
+            setToken('');
             if (state.socket) state.socket.disconnect();
             state.socket = null;
             state.me = null;
@@ -852,7 +875,8 @@
       const form = e.currentTarget;
       const f = form.elements;
       try {
-        const { user } = await api('/api/auth/login', { method: 'POST', body: { email: f.email.value.trim(), password: f.password.value } });
+        const { user, token } = await api('/api/auth/login', { method: 'POST', body: { email: f.email.value.trim(), password: f.password.value } });
+        setToken(token);
         setAuthError('');
         form.reset();
         await enterApp(user);
@@ -866,7 +890,7 @@
       const form = e.currentTarget;
       const f = form.elements;
       try {
-        const { user } = await api('/api/auth/register', {
+        const { user, token } = await api('/api/auth/register', {
           method: 'POST',
           body: {
             email: f.email.value.trim(),
@@ -875,6 +899,7 @@
             password: f.password.value,
           },
         });
+        setToken(token);
         form.reset();
         await enterApp(user);
       } catch (err) {

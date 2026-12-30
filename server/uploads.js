@@ -61,13 +61,13 @@ function createUploads({ config, requireAuth }) {
     })
   );
 
-  // 图片只对已登录用户开放
-  router.get('/uploads/:name', requireAuth, (req, res) => {
+  // 图片文件名是 128 位随机数，只有拿到链接的人才能访问（<img> 无法携带登录头，所以不再要求登录）
+  router.get('/uploads/:name', (req, res) => {
     if (!NAME_RE.test(req.params.name)) return res.status(404).end();
     const file = path.join(config.uploadDir, req.params.name);
     if (!fs.existsSync(file)) return res.status(404).end();
     res.set('X-Content-Type-Options', 'nosniff');
-    res.set('Cache-Control', 'private, max-age=86400');
+    res.set('Cache-Control', 'public, max-age=31536000, immutable');
     res.sendFile(file);
   });
 

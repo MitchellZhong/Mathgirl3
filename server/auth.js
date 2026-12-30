@@ -38,10 +38,8 @@ function createSession(db, config, userId) {
   return { token, expiresAt };
 }
 
-// 从请求 Cookie 中解析出当前用户（用于 HTTP 与 Socket.IO）
-function userFromCookieHeader(db, header) {
-  const cookies = cookie.parse(header || '');
-  const token = cookies[SESSION_COOKIE];
+// 按 token 查找当前用户
+function userFromToken(db, token) {
   if (!token) return null;
   const row = db
     .prepare(
@@ -51,6 +49,13 @@ function userFromCookieHeader(db, header) {
     )
     .get(sha256(token), Date.now());
   return row || null;
+}
+
+// 从 Authorization: Bearer <token> 或 Cookie 中取出 token（跨域部署时使用 Bearer）
+function tokenFromHeaders(headers) {
+  const auth = headers.authorization || '';
+  if (auth.startsWith('Bearer ')) return auth.slice(7).trim();
+  return cookie.parse(headers.cookie || '')[SESSION_COOKIE] || null;
 }
 
 function createAuth({ db, config, mailer }) {
@@ -67,7 +72,7 @@ function createAuth({ db, config, mailer }) {
   }
 
   function requireAuth(req, res, next) {
-    const user = userFromCookieHeader(db, req.headers.cookie);
+    const user = userFromToken(db, tokenFromHeaders(req.headers));
     if (!user) return next(new ApiError(401, '请先登录'));
     req.user = user;
     next();
@@ -158,7 +163,7 @@ function createAuth({ db, config, mailer }) {
 
       const session = createSession(db, config, user.id);
       setSessionCookie(res, session.token, session.expiresAt);
-      res.status(201).json({ user: publicUser(user) });
+      res.status(201).json({ user: publicUser(user), token: session.token });
     })
   );
 
@@ -175,7 +180,7 @@ function createAuth({ db, config, mailer }) {
 
       const session = createSession(db, config, user.id);
       setSessionCookie(res, session.token, session.expiresAt);
-      res.json({ user: publicUser(user) });
+      res.json({ user: publicUser(user), token: session.token });
     })
   );
 
@@ -198,9 +203,9 @@ function createAuth({ db, config, mailer }) {
   );
 
   router.post('/logout', (req, res) => {
-    const cookies = cookie.parse(req.headers.cookie || '');
-    if (cookies[SESSION_COOKIE]) {
-      db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256(cookies[SESSION_COOKIE]));
+    const token = tokenFromHeaders(req.headers);
+    if (token) {
+      db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256(token));
     }
     res.clearCookie(SESSION_COOKIE, { path: '/' });
     res.json({ ok: true });
@@ -228,7 +233,7 @@ function createAuth({ db, config, mailer }) {
   }, 3600 * 1000);
   cleanup.unref();
 
-  return { router, requireAuth, userFromCookieHeader, validatePassword };
+  return { router, requireAuth, validatePassword };
 }
 
-module.exports = { createAuth, userFromCookieHeader, SESSION_COOKIE };
+module.exports = { createAuth, userFromToken, tokenFromHeaders, SESSION_COOKIE };

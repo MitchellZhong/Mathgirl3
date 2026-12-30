@@ -48,12 +48,17 @@ async function registerUser(email, nickname) {
   const code = lastCode(email);
   const reg = await api('POST', '/api/auth/register', { body: { email, code, nickname, password: 'password123' } });
   assert.equal(reg.status, 201, reg.text);
-  return { id: reg.json.user.id, uid: reg.json.user.uid, cookie: reg.cookie, nickname };
+  return { id: reg.json.user.id, uid: reg.json.user.uid, cookie: reg.cookie, token: reg.json.token, nickname };
 }
 
 before(async () => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'chat-test-'));
-  const config = loadConfig({ dataDir: tmp, port: 0, host: '127.0.0.1' });
+  const config = loadConfig({
+    dataDir: tmp,
+    port: 0,
+    host: '127.0.0.1',
+    extra: { corsOrigins: ['https://site.example.test'] },
+  });
   srv = createApp(config);
   await new Promise((resolve) => srv.httpServer.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${srv.httpServer.address().port}`;
@@ -122,6 +127,50 @@ test('登录、会话与退出', async () => {
 
   await api('POST', '/api/auth/logout', { cookie: login.cookie });
   assert.equal((await api('GET', '/api/auth/me', { cookie: login.cookie })).status, 401);
+});
+
+test('Bearer 令牌：登录返回 token，可用于接口，退出后失效', async () => {
+  const email = 'token@example.com';
+  await api('POST', '/api/auth/send-code', { body: { email, purpose: 'register' } });
+  const reg = await api('POST', '/api/auth/register', {
+    body: { email, code: lastCode(email), nickname: 'Token', password: 'password123' },
+  });
+  assert.equal(reg.status, 201);
+  assert.ok(reg.json.token && reg.json.token.length > 20, '注册应返回 token');
+
+  const bearer = { authorization: `Bearer ${reg.json.token}` };
+  const me = await fetch(base + '/api/auth/me', { headers: bearer });
+  assert.equal(me.status, 200, '不带 Cookie 时 Bearer 应可用');
+
+  const login = await api('POST', '/api/auth/login', { body: { email, password: 'password123' } });
+  assert.ok(login.json.token, '登录应返回 token');
+  assert.notEqual(login.json.token, reg.json.token);
+
+  const out = await fetch(base + '/api/auth/logout', { method: 'POST', headers: { authorization: `Bearer ${login.json.token}` } });
+  assert.equal(out.status, 200);
+  const after = await fetch(base + '/api/auth/me', { headers: { authorization: `Bearer ${login.json.token}` } });
+  assert.equal(after.status, 401, '退出后 token 失效');
+
+  const bogus = await fetch(base + '/api/auth/me', { headers: { authorization: 'Bearer not-a-token' } });
+  assert.equal(bogus.status, 401);
+});
+
+test('CORS：只允许配置过的前端来源，并支持预检请求', async () => {
+  const pre = await fetch(base + '/api/friends', {
+    method: 'OPTIONS',
+    headers: { origin: 'https://site.example.test', 'access-control-request-method': 'GET', 'access-control-request-headers': 'authorization' },
+  });
+  assert.equal(pre.status, 204);
+  assert.equal(pre.headers.get('access-control-allow-origin'), 'https://site.example.test');
+  assert.equal(pre.headers.get('access-control-allow-credentials'), 'true');
+  assert.match(pre.headers.get('access-control-allow-headers'), /Authorization/);
+
+  const evil = await fetch(base + '/api/health', { headers: { origin: 'https://evil.example' } });
+  assert.equal(evil.status, 200);
+  assert.equal(evil.headers.get('access-control-allow-origin'), null, '未配置的来源不应被允许');
+
+  const health = await fetch(base + '/api/health');
+  assert.deepEqual(await health.json(), { ok: true });
 });
 
 test('找回密码：重置后旧会话失效', async () => {
@@ -229,7 +278,7 @@ test('好友申请、同意、私聊、群聊、退群', async () => {
   assert.equal((await api('POST', `/api/friend-requests/${eveReq.id}/accept`, { cookie: alice.cookie })).status, 400);
 });
 
-test('图片上传：校验文件头，仅登录可见', async () => {
+test('图片上传：校验文件头，链接公开可读', async () => {
   const u = await registerUser('img@example.com', '图片狂');
   const form = new FormData();
   form.append('file', new Blob([PNG_1x1], { type: 'image/png' }), 'a.png');
@@ -245,11 +294,12 @@ test('图片上传：校验文件头，仅登录可见', async () => {
   svg.append('file', new Blob(['<svg/>'], { type: 'image/svg+xml' }), 'x.svg');
   assert.equal((await api('POST', '/api/uploads', { cookie: u.cookie, form: svg })).status, 400);
 
-  const anon = await fetch(base + up.json.url);
-  assert.equal(anon.status, 401, '未登录不能访问图片');
-  const ok = await fetch(base + up.json.url, { headers: { cookie: u.cookie } });
+  // 图片链接是随机的，<img> 不带登录头，因此公开可读
+  const ok = await fetch(base + up.json.url);
   assert.equal(ok.status, 200);
   assert.equal(ok.headers.get('x-content-type-options'), 'nosniff');
+  const guess = await fetch(base + '/uploads/' + '0'.repeat(32) + '.png');
+  assert.equal(guess.status, 404, '不存在的图片返回 404');
 
   // 上传后的图片可以作为消息发送（这里用一个不存在的会话验证 404，完整链路见下方 Socket 用例）
   const sent = await api('POST', '/api/conversations/999999/messages', {
@@ -280,7 +330,8 @@ test('Socket.IO：实时收到新消息，未登录被拒绝', async () => {
   assert.equal(anonErr, 'unauthorized');
   anon.close();
 
-  const sock = ioClient(base, { transports: ['websocket'], extraHeaders: { cookie: b.cookie }, reconnection: false });
+  // 跨域前端通过握手 auth.token 连接
+  const sock = ioClient(base, { transports: ['websocket'], auth: { token: b.token }, reconnection: false });
   await new Promise((resolve, reject) => {
     sock.on('connect', resolve);
     sock.on('connect_error', reject);

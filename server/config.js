@@ -47,6 +47,11 @@ function loadConfig(overrides = {}) {
         }
       : null,
     mailFrom: process.env.MAIL_FROM || process.env.SMTP_USER || 'chat@localhost',
+    // 前端部署在别的域名（如 GitHub Pages）时，填写前端的来源，多个用英文逗号分隔
+    corsOrigins: (process.env.CORS_ORIGINS || '')
+      .split(',')
+      .map((s) => s.trim().replace(/\/$/, ''))
+      .filter(Boolean),
     ...overrides.extra,
   };
 }
