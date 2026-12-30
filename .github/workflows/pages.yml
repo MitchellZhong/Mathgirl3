@@ -1,4 +1,4 @@
-name: 部署前端到 GitHub Pages
+name: 部署到 GitHub Pages
 
 on:
   push:
@@ -15,29 +15,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      # 后端地址在仓库 Settings → Secrets and variables → Actions → Variables 中设置 CHAT_API_BASE
-      - run: node scripts/build-web.js
-        env:
-          CHAT_API_BASE: ${{ vars.CHAT_API_BASE }}
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: site
-
   deploy:
-    needs: build
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          # 纯静态站点，不需要构建
+          path: web
       - id: deployment
         uses: actions/deploy-pages@v4

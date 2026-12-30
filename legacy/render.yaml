@@ -1,9 +1,10 @@
-# Render Blueprint：在 Render 控制台选择 New → Blueprint，连接本仓库即可创建后端服务。
+# 旧版本（本地服务器）的 Render Blueprint。源码在 legacy/ 目录。
 # 注意：持久化磁盘需要付费实例类型（starter 及以上）；免费实例重启后数据会丢失。
 services:
   - type: web
     name: mathgirl3-chat-api
     runtime: docker
+    rootDir: legacy
     plan: starter
     healthCheckPath: /api/health
     disk:

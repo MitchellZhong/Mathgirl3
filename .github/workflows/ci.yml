@@ -13,6 +13,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm test
+      - name: 聊天数据模型测试
+        run: npm test
+      - name: 前端脚本语法检查
+        run: node --check web/app.js && node --check web/logic.js
+      - name: 旧版本服务器测试（legacy）
+        run: |
+          npm --prefix legacy ci
+          npm --prefix legacy test
