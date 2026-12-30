@@ -1,0 +1,30 @@
+# 旧版本（本地服务器）的 Render Blueprint。源码在 legacy/ 目录。
+# 注意：持久化磁盘需要付费实例类型（starter 及以上）；免费实例重启后数据会丢失。
+services:
+  - type: web
+    name: mathgirl3-chat-api
+    runtime: docker
+    rootDir: legacy
+    plan: starter
+    healthCheckPath: /api/health
+    disk:
+      name: chat-data
+      mountPath: /data
+      sizeGB: 5
+    envVars:
+      - key: DATA_DIR
+        value: /data
+      - key: CORS_ORIGINS
+        sync: false   # 填写前端地址，例如 https://<你的用户名>.github.io
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "465"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: MAIL_FROM
+        sync: false

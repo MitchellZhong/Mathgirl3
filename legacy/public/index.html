@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>聊天室</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <!-- 登录 / 注册 / 找回密码 -->
+  <section id="auth-view" class="auth-view hidden">
+    <div class="auth-card">
+      <h1>聊天室</h1>
+      <div class="auth-tabs">
+        <button type="button" data-tab="login" class="active">登录</button>
+        <button type="button" data-tab="register">注册</button>
+        <button type="button" data-tab="reset">找回密码</button>
+      </div>
+
+      <form id="login-form" class="auth-form">
+        <label>邮箱<input name="email" type="email" autocomplete="email" required /></label>
+        <label>密码<input name="password" type="password" autocomplete="current-password" required /></label>
+        <button type="submit" class="primary wide">登录</button>
+      </form>
+
+      <form id="register-form" class="auth-form hidden">
+        <label>邮箱<input name="email" type="email" autocomplete="email" required /></label>
+        <label>邮箱验证码
+          <span class="inline-field">
+            <input name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required />
+            <button type="button" class="send-code" data-purpose="register">获取验证码</button>
+          </span>
+        </label>
+        <label>昵称<input name="nickname" maxlength="20" required placeholder="别人看到的名字，可重复" /></label>
+        <label>密码（至少 8 位）<input name="password" type="password" minlength="8" autocomplete="new-password" required /></label>
+        <button type="submit" class="primary wide">注册并登录</button>
+      </form>
+
+      <form id="reset-form" class="auth-form hidden">
+        <label>注册邮箱<input name="email" type="email" autocomplete="email" required /></label>
+        <label>邮箱验证码
+          <span class="inline-field">
+            <input name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required />
+            <button type="button" class="send-code" data-purpose="reset">获取验证码</button>
+          </span>
+        </label>
+        <label>新密码（至少 8 位）<input name="password" type="password" minlength="8" autocomplete="new-password" required /></label>
+        <button type="submit" class="primary wide">重置密码</button>
+      </form>
+
+      <p id="auth-error" class="form-error" role="alert"></p>
+    </div>
+  </section>
+
+  <!-- 主界面 -->
+  <section id="main-view" class="app hidden">
+    <aside class="sidebar">
+      <header class="me">
+        <button type="button" id="me-btn" class="me-btn" title="个人设置">
+          <span class="avatar" id="me-avatar"></span>
+          <span class="me-text">
+            <strong id="me-name"></strong>
+            <small id="me-uid"></small>
+          </span>
+        </button>
+      </header>
+      <nav class="side-tabs">
+        <button type="button" data-panel="chats" class="active">聊天</button>
+        <button type="button" data-panel="contacts">通讯录<span id="contacts-badge" class="badge hidden"></span></button>
+      </nav>
+
+      <div id="panel-chats" class="panel">
+        <div id="conv-list" class="list"></div>
+      </div>
+
+      <div id="panel-contacts" class="panel hidden">
+        <div class="section">
+          <h3>添加好友</h3>
+          <form id="add-friend-form" class="inline-form">
+            <input name="uid" placeholder="输入对方的 8 位用户 ID" maxlength="16" required />
+            <button type="submit" class="primary">申请</button>
+          </form>
+          <p class="hint">用户 ID 显示在“我”的资料中，可在个人设置里查看。</p>
+        </div>
+        <div class="section" id="incoming-section">
+          <h3>新的朋友</h3>
+          <div id="incoming" class="list"></div>
+        </div>
+        <div class="section" id="outgoing-section">
+          <h3>已发出的申请</h3>
+          <div id="outgoing" class="list"></div>
+        </div>
+        <div class="section">
+          <div class="row between">
+            <h3>好友</h3>
+            <button type="button" id="new-group-btn" class="small">创建群聊</button>
+          </div>
+          <div id="friend-list" class="list"></div>
+        </div>
+      </div>
+    </aside>
+
+    <main class="chat">
+      <div id="chat-empty" class="empty">
+        <p>选择一个会话开始聊天</p>
+        <p class="hint">还没有好友？去“通讯录”输入对方的用户 ID 发送申请。</p>
+      </div>
+
+      <div id="chat-body" class="chat-body hidden">
+        <header class="chat-header">
+          <button type="button" id="back-btn" class="small back" title="返回">←</button>
+          <div class="chat-title">
+            <h2 id="chat-title"></h2>
+            <small id="chat-sub"></small>
+          </div>
+          <div class="chat-actions">
+            <button type="button" id="members-btn" class="small">成员</button>
+            <button type="button" id="invite-btn" class="small">邀请好友</button>
+            <button type="button" id="leave-btn" class="small danger">退出群聊</button>
+          </div>
+        </header>
+
+        <div id="messages" class="messages"></div>
+
+        <form id="composer" class="composer">
+          <div class="toolbar">
+            <button type="button" id="img-btn" class="small">图片</button>
+            <input type="file" id="file-input" accept="image/png,image/jpeg,image/gif,image/webp" hidden />
+            <span class="hint">Enter 发送 · Shift+Enter 换行 · 支持 Markdown · 可直接粘贴图片</span>
+          </div>
+          <textarea id="input" rows="3" maxlength="5000" placeholder="输入消息，支持 **加粗**、`代码`、列表、链接等 Markdown"></textarea>
+          <div class="composer-foot">
+            <span id="char-count" class="hint"></span>
+            <button type="submit" id="send-btn" class="primary">发送</button>
+          </div>
+        </form>
+      </div>
+    </main>
+  </section>
+
+  <div id="modal-root"></div>
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/config.js"></script>
+  <script src="/vendor/marked.js"></script>
+  <script src="/vendor/purify.js"></script>
+  <script src="/vendor/socket.io.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
